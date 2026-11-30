@@ -14,6 +14,7 @@ import com.liteark.mapper.UserMapper;
 import com.liteark.util.ClientUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -35,6 +36,10 @@ public class ShareService {
     private final LiteArkProperties props;
     private final JdbcTemplate jdbcTemplate;
     private final UserMapper userMapper;
+    private final BCryptPasswordEncoder encoder;
+    private final RateLimitService rateLimit;
+
+    private static final String BCCRYPT_PREFIX = "{bcrypt}";
 
     public Share create(Long ownerId, Long fileId, String permission, String password, Integer expireDays,
                         Integer maxDownloads, String shareType, List<Long> targetIds) {
@@ -63,7 +68,7 @@ public class ShareService {
         s.setFileId(fileId);
         s.setOwnerId(ownerId);
         s.setPermission(permission == null ? "view" : permission);
-        s.setPassword(internal ? "" : (password == null ? "" : password));
+        s.setPassword(internal ? "" : hashPassword(password));
         int days = expireDays == null ? 7 : expireDays;
         s.setExpiresAt(days > 0 ? fmt(System.currentTimeMillis() + days * 86400000L) : null);
         s.setRevoked(0);
@@ -97,10 +102,10 @@ public class ShareService {
                 s.setPassword("");
             } else {
                 s.setTargetUserIds("");
-                if (password != null) s.setPassword(password);
+                if (password != null) s.setPassword(hashPassword(password));
             }
         } else if (password != null && !"internal".equals(s.getShareType())) {
-            s.setPassword(password);
+            s.setPassword(hashPassword(password));
         }
         if (expireDays != null) {
             s.setExpiresAt(expireDays > 0 ? fmt(System.currentTimeMillis() + expireDays * 86400000L) : null);
@@ -155,8 +160,25 @@ public class ShareService {
                 return "共享链接已过期";
             }
         }
-        if (s.getPassword() != null && !s.getPassword().isEmpty() && !s.getPassword().equals(password)) {
-            return "NEED_PASSWORD";
+        String stored = s.getPassword();
+        if (stored != null && !stored.isEmpty()) {
+            String ip = ClientUtil.ip(req);
+            String target = String.valueOf(s.getId());
+            rateLimit.ensureAllowed(RateLimitService.SHARE_PASSWORD, target, ip);
+            String input = password == null ? "" : password;
+            boolean ok = stored.startsWith(BCCRYPT_PREFIX)
+                    ? encoder.matches(input, stored.substring(BCCRYPT_PREFIX.length()))
+                    : stored.equals(input);
+            if (!ok) {
+                rateLimit.recordFailure(RateLimitService.SHARE_PASSWORD, target, ip);
+                return "NEED_PASSWORD";
+            }
+            rateLimit.clear(RateLimitService.SHARE_PASSWORD, target, ip);
+            // 历史明文口令透明升级为哈希
+            if (!stored.startsWith(BCCRYPT_PREFIX)) {
+                s.setPassword(hashPassword(input));
+                shareMapper.updateById(s);
+            }
         }
         if (s.getMaxDownloads() != null && s.getMaxDownloads() > 0
                 && (s.getDownloadCount() == null ? 0 : s.getDownloadCount()) >= s.getMaxDownloads()) {
@@ -209,5 +231,9 @@ public class ShareService {
 
     private static String fmt(long ms) {
         return new SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(new Date(ms));
+    }
+
+    private String hashPassword(String password) {
+        return password == null || password.isEmpty() ? "" : BCCRYPT_PREFIX + encoder.encode(password);
     }
 }

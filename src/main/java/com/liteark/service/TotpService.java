@@ -15,6 +15,10 @@ import com.liteark.mapper.UserMapper;
 import com.liteark.mapper.UserTotpMapper;
 import com.liteark.util.ClientUtil;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseCookie;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import org.apache.commons.codec.binary.Base32;
 import org.apache.commons.codec.binary.Hex;
 import org.springframework.stereotype.Service;
@@ -23,7 +27,9 @@ import javax.crypto.Cipher;
 import javax.crypto.Mac;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
+import javax.servlet.http.Cookie;
 import javax.servlet.http.HttpServletRequest;
+import javax.servlet.http.HttpServletResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
@@ -50,6 +56,9 @@ public class TotpService {
     private final TrustedDeviceMapper deviceMapper;
     private final SystemConfigMapper configMapper;
     private final LiteArkProperties props;
+    private final RateLimitService rateLimit;
+
+    private static final String DEVICE_COOKIE = "liteark_dt";
 
     // ===== 配置 =====
 
@@ -197,6 +206,10 @@ public class TotpService {
 
     public boolean consumeRecoveryCode(User u, String code) {
         requireEnabled(u.getId());
+        HttpServletRequest req = currentRequest();
+        String ip = req == null ? "" : ClientUtil.ip(req);
+        String target = String.valueOf(u.getId());
+        rateLimit.ensureAllowed(RateLimitService.RECOVERY, target, ip);
         if (code == null || code.trim().isEmpty()) throw new BizException("请输入备用恢复码");
         String hash = hash("recovery", u.getId() + ":" + normalizeCode(code));
         TotpRecoveryCode row = recoveryMapper.selectOne(new LambdaQueryWrapper<TotpRecoveryCode>()
@@ -204,7 +217,11 @@ public class TotpService {
                 .eq(TotpRecoveryCode::getCodeHash, hash)
                 .eq(TotpRecoveryCode::getUsed, 0)
                 .last("limit 1"));
-        if (row == null) throw new BizException("恢复码无效或已使用");
+        if (row == null) {
+            rateLimit.recordFailure(RateLimitService.RECOVERY, target, ip);
+            throw new BizException("恢复码无效或已使用");
+        }
+        rateLimit.clear(RateLimitService.RECOVERY, target, ip);
         row.setUsed(1);
         row.setUsedAt(now());
         recoveryMapper.updateById(row);
@@ -224,30 +241,60 @@ public class TotpService {
         return t != null && locked(t);
     }
 
+    /** 信任设备只认服务端签名的 HttpOnly Cookie，客户端自定义设备头不参与判定。 */
     public boolean isTrusted(Long userId, HttpServletRequest request) {
-        if (userId == null) return false;
+        if (userId == null || request == null) return false;
         purgeExpiredDevices(userId);
-        String hash = deviceHash(userId, request);
+        String token = cookieValue(request, DEVICE_COOKIE);
+        String[] parsed = parseDeviceToken(token, userId, request);
+        if (parsed == null) return false;
+        String digest = hash("device-token", token);
         return deviceMapper.selectCount(new LambdaQueryWrapper<TrustedDevice>()
                 .eq(TrustedDevice::getUserId, userId)
-                .eq(TrustedDevice::getDeviceHash, hash)
+                .eq(TrustedDevice::getTokenDigest, digest)
                 .gt(TrustedDevice::getExpireAt, now())) > 0;
     }
 
-    public void trustDevice(Long userId, HttpServletRequest request) {
-        String hash = deviceHash(userId, request);
+    /** 生成服务端签名设备令牌并写入浏览器 Cookie；同时保存令牌哈希用于撤销。 */
+    public void trustDevice(Long userId, HttpServletRequest request, HttpServletResponse response) {
         int days = Math.max(1, configInt("trusted_device_ttl_days", 30));
-        TrustedDevice old = deviceMapper.selectOne(new LambdaQueryWrapper<TrustedDevice>()
-                .eq(TrustedDevice::getUserId, userId).eq(TrustedDevice::getDeviceHash, hash).last("limit 1"));
-        TrustedDevice d = old == null ? new TrustedDevice() : old;
+        long expireAt = System.currentTimeMillis() + days * 86400000L;
+        String deviceId = java.util.UUID.randomUUID().toString().replace("-", "");
+        String uaDigest = shortHash(ClientUtil.ua(request));
+        String payload = userId + "." + deviceId + "." + expireAt + "." + uaDigest;
+        String token = b64url(payload.getBytes(StandardCharsets.UTF_8)) + "." + b64url(hmac("device-token:" + payload));
+        String digest = hash("device-token", token);
+
+        TrustedDevice d = new TrustedDevice();
         d.setUserId(userId);
-        d.setDeviceHash(hash);
+        d.setDeviceHash(hash("device", deviceId));
+        d.setTokenDigest(digest);
         d.setDeviceName(deviceName(request));
         d.setIp(ClientUtil.normalizeIp(ClientUtil.ip(request)));
         d.setClientType(ClientUtil.clientType(request));
         d.setCreatedAt(now());
-        d.setExpireAt(fmt(System.currentTimeMillis() + days * 86400000L));
-        if (old == null) deviceMapper.insert(d); else deviceMapper.updateById(d);
+        d.setExpireAt(fmt(expireAt));
+        deviceMapper.insert(d);
+
+        if (response != null) {
+            response.addHeader(HttpHeaders.SET_COOKIE, ResponseCookie.from(DEVICE_COOKIE, token)
+                    .httpOnly(true).secure(props.isSecureCookies()).sameSite("Strict")
+                    .path("/").maxAge(days * 86400L).build().toString());
+        }
+    }
+
+    /** 清除全部信任设备（改密、重置二次验证时调用）。 */
+    public void clearAllDevices(Long userId) {
+        deviceMapper.delete(new LambdaQueryWrapper<TrustedDevice>().eq(TrustedDevice::getUserId, userId));
+    }
+
+    /** 让浏览器丢弃信任设备 Cookie。 */
+    public void clearDeviceCookie() {
+        HttpServletResponse response = currentResponse();
+        if (response == null) return;
+        response.addHeader(HttpHeaders.SET_COOKIE, ResponseCookie.from(DEVICE_COOKIE, "")
+                .httpOnly(true).secure(props.isSecureCookies()).sameSite("Strict")
+                .path("/").maxAge(0).build().toString());
     }
 
     public List<TrustedDevice> devices(Long userId) {
@@ -279,6 +326,70 @@ public class TotpService {
     }
 
     // ===== 内部实现 =====
+
+    private static HttpServletRequest currentRequest() {
+        if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes) {
+            return ((ServletRequestAttributes) RequestContextHolder.getRequestAttributes()).getRequest();
+        }
+        return null;
+    }
+
+    private static HttpServletResponse currentResponse() {
+        if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes) {
+            return ((ServletRequestAttributes) RequestContextHolder.getRequestAttributes()).getResponse();
+        }
+        return null;
+    }
+
+    private static String cookieValue(HttpServletRequest req, String name) {
+        Cookie[] cookies = req.getCookies();
+        if (cookies == null) return null;
+        for (Cookie c : cookies) if (name.equals(c.getName())) return c.getValue();
+        return null;
+    }
+
+    /** 校验设备令牌签名、有效期与 UA 绑定；返回 payload 字段数组，失败返回 null。 */
+    private String[] parseDeviceToken(String token, Long userId, HttpServletRequest req) {
+        if (token == null || token.isEmpty()) return null;
+        try {
+            String[] parts = token.split("\\.");
+            if (parts.length != 2) return null;
+            String payload = new String(Base64.getUrlDecoder().decode(parts[0]), StandardCharsets.UTF_8);
+            String expected = b64url(hmac("device-token:" + payload));
+            if (!MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8),
+                    parts[1].getBytes(StandardCharsets.UTF_8))) return null;
+            String[] f = payload.split("\\.");
+            if (f.length != 4 || !String.valueOf(userId).equals(f[0])) return null;
+            if (Long.parseLong(f[2]) < System.currentTimeMillis()) return null;
+            if (!shortHash(ClientUtil.ua(req)).equals(f[3])) return null;
+            return f;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private byte[] hmac(String value) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(masterKey(), "HmacSHA256"));
+            return mac.doFinal(value.getBytes(StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static String b64url(byte[] raw) {
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(raw);
+    }
+
+    private static String shortHash(String value) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+            return Hex.encodeHexString(digest).substring(0, 16);
+        } catch (Exception e) {
+            return "";
+        }
+    }
 
     private void requireEnabled(Long userId) {
         if (!isEnabled(userId)) throw new BizException("该账号未开启二次验证");

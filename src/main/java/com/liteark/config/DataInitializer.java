@@ -69,6 +69,9 @@ public class DataInitializer implements ApplicationRunner {
         migrate("ALTER TABLE share ADD COLUMN share_type TEXT DEFAULT 'external'");
         migrate("ALTER TABLE share ADD COLUMN target_user_ids TEXT DEFAULT ''");
         migrate("ALTER TABLE user ADD COLUMN totp_allowed INTEGER DEFAULT 1");
+        migrate("ALTER TABLE user ADD COLUMN token_version INTEGER DEFAULT 0");
+        migrate("ALTER TABLE user ADD COLUMN must_change_password INTEGER DEFAULT 0");
+        migrate("ALTER TABLE trusted_device ADD COLUMN token_digest TEXT DEFAULT ''");
         log.info("数据库初始化完成: {}", dbPath.toAbsolutePath());
 
         // 3. 角色
@@ -96,6 +99,8 @@ public class DataInitializer implements ApplicationRunner {
             admin.setQuota(props.getDefaultQuota());
             admin.setUsed(0L);
             admin.setStatus(1);
+            admin.setTokenVersion(0);
+            admin.setMustChangePassword(1);   // 首次启动必须修改默认口令
             userMapper.insert(admin);
 
             User demo = new User();
@@ -132,6 +137,9 @@ public class DataInitializer implements ApplicationRunner {
                 {"totp_recovery_count", "10"},          // 每次生成的恢复码数量
                 {"totp_disable_policy", "A"},           // 管理员禁用后的处置策略：A 保留绑定 / B 解除绑定
                 {"trusted_device_ttl_days", "30"},      // 信任设备有效时长（天）
+                {"registration_enabled", "false"},       // 自助注册开关，默认关闭
+                {"auth_max_attempts", "5"},              // 登录/恢复码/分享密码失败阈值
+                {"auth_lock_minutes", "15"},             // 认证失败锁定时长（分钟）
         };
         for (String[] kv : defaults) {
             if (configMapper.selectById(kv[0]) == null) {

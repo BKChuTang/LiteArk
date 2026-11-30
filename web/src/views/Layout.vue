@@ -54,7 +54,7 @@ import { useRouter } from 'vue-router'
 import { ElIcon, ElMenu, ElMenuItem, ElTag, ElAvatar, ElButton } from 'element-plus'
 import { Folder, Clock, Share, User, Menu, Setting, Delete, Tools } from '@element-plus/icons-vue'
 import { useUserStore } from '../stores/user'
-import { authApi } from '../api'
+import { authApi, clearDownloadTicket } from '../api'
 import BrandLogo from '../components/BrandLogo.vue'
 
 const drawer = ref(false)
@@ -79,7 +79,12 @@ const tabs = [
   { path: '/profile', label: '我的', icon: User },
 ]
 
-function logout() { store.logout(); router.push('/login') }
+async function logout() {
+  try { await authApi.logout() } catch (e) { /* 本地仍清除登录态 */ }
+  store.logout()
+  clearDownloadTicket()
+  router.push('/login')
+}
 
 // 侧边菜单（复用组件）
 const SideMenu = {

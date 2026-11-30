@@ -120,6 +120,8 @@ def setup():
     print("\n===== SETUP =====")
     admin, _ = login("admin", "admin123")
     CTX["admin"] = admin
+    # 安全加固后注册默认关闭；全量测试需要验证注册链路，测试期间临时开启
+    req("PUT", "/api/admin/config", admin, body={"registration_enabled": "true"})
     for name in ["qa_owner", "qa_view", "qa_edit", "qa_share", "qa_guest"]:
         t, _ = login(name, "Test@123456")
         CTX[name] = t
@@ -262,6 +264,8 @@ def m1():
     ok = code_of(r) == 0
     _, old = login(uname, "Auto@123456")
     newt, _, = login(uname, "New@123456")
+    if newt:
+        CTX[uname] = newt   # 改密会递增 token_version，后续用例使用新令牌
     ok2 = code_of(old) != 0 and bool(newt)
     rec("M1-12", m, "修改密码成功后旧密码失效", "PUT /api/auth/password", "code=0，旧密码失败、新密码成功",
         f"修改 code={code_of(r)}；旧密码 code={code_of(old)}；新密码登录={'成功' if newt else '失败'}",
@@ -943,12 +947,15 @@ def m7():
     rec("M7-14", m, "系统配置读取", "GET /api/admin/config", "code=0，含关键配置",
         f"code={code_of(r)}, keys={list(cfg.keys())[:8]}", ok, r["status"], code_of(r))
 
-    old = cfg.get("qa_test_probe", "")
-    r = req("PUT", "/api/admin/config", admin, body={"qa_test_probe": "v1"})
+    # 安全加固后配置键有白名单，改用已登记的站点名称验证写入与回读
+    old = cfg.get("site_name", "轻舟 LiteArk")
+    probe = "自动化测试站点"
+    r = req("PUT", "/api/admin/config", admin, body={"site_name": probe})
     cfg2 = (req("GET", "/api/admin/config", admin).get("json") or {}).get("data") or {}
-    ok = code_of(r) == 0 and cfg2.get("qa_test_probe") == "v1"
+    ok = code_of(r) == 0 and cfg2.get("site_name") == probe
     rec("M7-15", m, "系统配置写入生效", "PUT /api/admin/config", "code=0，回读一致",
-        f"code={code_of(r)}, qa_test_probe={cfg2.get('qa_test_probe')}", ok, r["status"], code_of(r))
+        f"code={code_of(r)}, site_name={cfg2.get('site_name')}", ok, r["status"], code_of(r))
+    req("PUT", "/api/admin/config", admin, body={"site_name": old})
 
 
 # ============================================================
@@ -1000,6 +1007,8 @@ def m8():
 def cleanup():
     print("\n===== CLEANUP =====")
     admin = CTX["admin"]
+    # 恢复默认安全配置：关闭自助注册
+    req("PUT", "/api/admin/config", admin, body={"registration_enabled": "false"})
     # 撤销测试期间创建的共享
     for tok, sid in CTX.get("shares", []):
         if sid:

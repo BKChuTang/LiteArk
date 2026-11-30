@@ -1,7 +1,24 @@
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import router from '../router'
-import { deviceId } from '../utils/device'
+
+// 下载/预览短期票据：5 分钟有效，定时刷新；裸 JWT 不再出现在 URL 中
+let downloadTicket = ''
+let ticketExpireAt = 0
+let ticketPromise = null
+
+export async function ensureDownloadTicket(force = false) {
+  if (!force && downloadTicket && Date.now() < ticketExpireAt) return downloadTicket
+  if (ticketPromise) return ticketPromise
+  ticketPromise = api.get('/auth/download-ticket').then((r) => {
+    downloadTicket = r.data?.ticket || ''
+    ticketExpireAt = Date.now() + 4 * 60 * 1000
+    return downloadTicket
+  }).finally(() => { ticketPromise = null })
+  return ticketPromise
+}
+
+export function clearDownloadTicket() { downloadTicket = ''; ticketExpireAt = 0 }
 
 // 与 vite base 对齐：/liteark/api；根路径部署时为 /api
 const BASE_PATH = import.meta.env.BASE_URL.replace(/\/$/, '')
@@ -17,7 +34,6 @@ api.interceptors.request.use((config) => {
     if (token) config.headers.Authorization = 'Bearer ' + token
   }
   config.headers['X-Client-Type'] = isMobile() ? 'Mobile' : 'PC'
-  config.headers['X-Device-Id'] = deviceId()
   return config
 })
 
@@ -25,6 +41,9 @@ api.interceptors.response.use(
   (res) => {
     const d = res.data
     if (d && d.code !== undefined && d.code !== 0) {
+      if (d.code === 403 && /修改初始密码/.test(d.msg || '')) {
+        router.push('/change-password')
+      }
       if (d.code === 401) {
         localStorage.removeItem('liteark_token')
         router.push('/login')
@@ -52,6 +71,7 @@ export const authApi = {
   me: () => api.get('/auth/me'),
   changePassword: (d) => api.put('/auth/password', d),
   updateProfile: (d) => api.put('/auth/profile', d),
+  logout: () => api.post('/auth/logout'),
 }
 
 export const totpApi = {
@@ -90,10 +110,10 @@ export const fileApi = {
       if (onProgress && e.total) onProgress(Math.round(e.loaded * 100 / e.total))
     },
   }),
-  downloadUrl: (id) => `${BASE_PATH}/api/files/${id}/download?token=${localStorage.getItem('liteark_token') || ''}`,
-  previewUrl: (id) => `${BASE_PATH}/api/files/${id}/preview?token=${localStorage.getItem('liteark_token') || ''}`,
-  thumbnailUrl: (id, w = 200) => `${BASE_PATH}/api/files/${id}/thumbnail?w=${w}&token=${localStorage.getItem('liteark_token') || ''}`,
-  officePreviewUrl: (id) => `${BASE_PATH}/api/files/${id}/office-preview?token=${localStorage.getItem('liteark_token') || ''}`,
+  downloadUrl: (id) => `${BASE_PATH}/api/files/${id}/download?token=${downloadTicket}`,
+  previewUrl: (id) => `${BASE_PATH}/api/files/${id}/preview?token=${downloadTicket}`,
+  thumbnailUrl: (id, w = 200) => `${BASE_PATH}/api/files/${id}/thumbnail?w=${w}&token=${downloadTicket}`,
+  officePreviewUrl: (id) => `${BASE_PATH}/api/files/${id}/office-preview?token=${downloadTicket}`,
   officePreviewInfo: (id) => api.get(`/files/${id}/office-preview/info`),
   folderInfo: (folderId) => api.get('/files/folder-info', { params: { folderId } }),
 }
@@ -158,5 +178,5 @@ export const adminApi = {
   deletePermission: (id) => api.delete(`/admin/permissions/${id}`),
   effectivePermissions: (userId, folderId) => api.get('/admin/permissions/effective', { params: { userId, folderId } }),
   roleEffective: (roleId, folderId) => api.get('/admin/permissions/role-effective', { params: { roleId, folderId } }),
-  logsExportUrl: (params) => `${BASE_PATH}/api/admin/logs/export?token=${localStorage.getItem('liteark_token') || ''}&${new URLSearchParams(params || {}).toString()}`,
+  logsExportUrl: (params) => `${BASE_PATH}/api/admin/logs/export?token=${downloadTicket}&${new URLSearchParams(params || {}).toString()}`,
 }

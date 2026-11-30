@@ -1,0 +1,201 @@
+{
+  "meta": {
+    "system": "轻舟 LiteArk",
+    "version": "V1.2.0-security-hardened",
+    "base_url": "http://127.0.0.1:8080",
+    "start": "2026-11-30 19:37:16",
+    "end": "2026-11-30 19:37:19",
+    "total": 17,
+    "passed": 17,
+    "risk": 0
+  },
+  "cases": [
+    {
+      "id": "SEC-A01",
+      "title": "首次登录强制改密",
+      "expected": "改密前业务接口 403，改密后可用",
+      "actual": "业务接口 http=403，me 标志=True，改密 code=0，改密后 http=200",
+      "result": "PASS",
+      "http": 0,
+      "code": null,
+      "remark": "",
+      "time": "19:37:17"
+    },
+    {
+      "id": "SEC-A02",
+      "title": "开放注册默认关闭",
+      "expected": "未登录注册被拒绝",
+      "actual": "code=403, msg=当前系统未开放自助注册，请联系管理员",
+      "result": "PASS",
+      "http": 0,
+      "code": null,
+      "remark": "",
+      "time": "19:37:17"
+    },
+    {
+      "id": "SEC-A05",
+      "title": "登录爆破防护",
+      "expected": "连续失败触发 429 锁定",
+      "actual": "响应 code 集合=[1, 429]",
+      "result": "PASS",
+      "http": 0,
+      "code": null,
+      "remark": "",
+      "time": "19:37:17"
+    },
+    {
+      "id": "SEC-A06",
+      "title": "JWT 默认密钥伪造",
+      "expected": "历史默认密钥签发的令牌无效",
+      "actual": "http=401 code=401",
+      "result": "PASS",
+      "http": 0,
+      "code": null,
+      "remark": "",
+      "time": "19:37:17"
+    },
+    {
+      "id": "SEC-A07",
+      "title": "query token 收紧",
+      "expected": "裸 JWT 被拒，短期票据可下载",
+      "actual": "裸 JWT http=401；票据 http=200",
+      "result": "PASS",
+      "http": 0,
+      "code": null,
+      "remark": "",
+      "time": "19:37:17"
+    },
+    {
+      "id": "SEC-A08",
+      "title": "改密后旧令牌失效",
+      "expected": "重置密码后旧 token 401",
+      "actual": "http=401 code=401",
+      "result": "PASS",
+      "http": 0,
+      "code": null,
+      "remark": "",
+      "time": "19:37:17"
+    },
+    {
+      "id": "SEC-A09",
+      "title": "登出撤销令牌",
+      "expected": "登出成功且旧 token 401",
+      "actual": "logout http=200；旧 token http=401",
+      "result": "PASS",
+      "http": 0,
+      "code": null,
+      "remark": "",
+      "time": "19:37:17"
+    },
+    {
+      "id": "SEC-A11b",
+      "title": "pendingToken 一次性",
+      "expected": "复用返回 401",
+      "actual": "首次 code=0，复用 http=200 code=401",
+      "result": "PASS",
+      "http": 0,
+      "code": null,
+      "remark": "",
+      "time": "19:37:17"
+    },
+    {
+      "id": "SEC-A13",
+      "title": "信任设备签名 Cookie",
+      "expected": "伪造设备头无效，签名 Cookie 免验证",
+      "actual": "伪造头直登=False，签名 Cookie 直登=True",
+      "result": "PASS",
+      "http": 0,
+      "code": null,
+      "remark": "",
+      "time": "19:37:18"
+    },
+    {
+      "id": "SEC-A12",
+      "title": "恢复码爆破防护",
+      "expected": "连续错误后锁定且正确码被拒",
+      "actual": "错误 code=[1, 429]，正确码 code=429",
+      "result": "PASS",
+      "http": 0,
+      "code": null,
+      "remark": "",
+      "time": "19:37:18"
+    },
+    {
+      "id": "SEC-A14",
+      "title": "XFF 伪造防护",
+      "expected": "审计 IP 不为伪造值",
+      "actual": "审计 IP=127.0.0.1",
+      "result": "PASS",
+      "http": 0,
+      "code": null,
+      "remark": "",
+      "time": "19:37:18"
+    },
+    {
+      "id": "SEC-B11",
+      "title": "分享密码爆破防护",
+      "expected": "连续错误触发 429",
+      "actual": "响应 code=[0, 429]",
+      "result": "PASS",
+      "http": 0,
+      "code": null,
+      "remark": "",
+      "time": "19:37:19"
+    },
+    {
+      "id": "SEC-B12",
+      "title": "分享密码哈希存储",
+      "expected": "数据库为哈希且管理端不回显",
+      "actual": "DB 前缀={bcrypt}，管理端回显=False",
+      "result": "PASS",
+      "http": 0,
+      "code": null,
+      "remark": "",
+      "time": "19:37:19"
+    },
+    {
+      "id": "SEC-C07",
+      "title": "异常信息回显",
+      "expected": "不返回原始异常",
+      "actual": "msg=请求参数格式不正确",
+      "result": "PASS",
+      "http": 0,
+      "code": null,
+      "remark": "",
+      "time": "19:37:19"
+    },
+    {
+      "id": "SEC-E01",
+      "title": "配置键白名单",
+      "expected": "非法配置键被拒",
+      "actual": "code=400, msg=不支持的配置项：__sec_probe__",
+      "result": "PASS",
+      "http": 0,
+      "code": null,
+      "remark": "",
+      "time": "19:37:19"
+    },
+    {
+      "id": "SEC-F01",
+      "title": "CORS 白名单",
+      "expected": "恶意来源不返回允许头",
+      "actual": "Allow-Origin=",
+      "result": "PASS",
+      "http": 0,
+      "code": null,
+      "remark": "",
+      "time": "19:37:19"
+    },
+    {
+      "id": "SEC-F04",
+      "title": "HSTS 响应头",
+      "expected": "响应带 HSTS（TLS 由反代终结）",
+      "actual": "HSTS=max-age=31536000; includeSubDomains",
+      "result": "PASS",
+      "http": 0,
+      "code": null,
+      "remark": "INFO: HTTPS 跳转仍需 Nginx 配置",
+      "time": "19:37:19"
+    }
+  ]
+}

@@ -53,7 +53,7 @@ import { ref, reactive } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { User, Lock } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
-import { authApi } from '../api'
+import { authApi, ensureDownloadTicket } from '../api'
 import { useUserStore } from '../stores/user'
 import { useTotpPendingStore } from '../stores/totpPending'
 import BrandLogo from '../components/BrandLogo.vue'
@@ -82,6 +82,12 @@ async function onLogin() {
     }
     pending.clear()
     store.setLogin(res.data.token, res.data.user)
+    await ensureDownloadTicket()
+    if (res.data.user.mustChangePassword) {
+      ElMessage.warning('首次登录请先修改初始密码')
+      router.push('/change-password')
+      return
+    }
     ElMessage.success('登录成功')
     router.push(route.query.redirect || (res.data.user.role_id === 1 ? '/admin/overview' : '/files'))
   } catch (e) { ElMessage.error(e.message) }

@@ -59,6 +59,8 @@ public class SecurityConfig {
                 })
             .and()
             .headers()
+                .addHeaderWriter((request, response) ->
+                        response.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains"))
                 // 文件预览用同源 iframe 内嵌（PDF / Office 只读页），DENY 会让 iframe 直接白屏
                 .frameOptions().sameOrigin()
             .and()

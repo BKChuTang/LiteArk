@@ -21,6 +21,8 @@ CREATE TABLE IF NOT EXISTS user (
   created_at TEXT DEFAULT (datetime('now','localtime')),
   last_login TEXT,
   totp_allowed INTEGER DEFAULT 1,
+  token_version INTEGER DEFAULT 0,
+  must_change_password INTEGER DEFAULT 0,
   FOREIGN KEY (role_id) REFERENCES role(id)
 );
 
@@ -167,8 +169,31 @@ CREATE TABLE IF NOT EXISTS trusted_device (
   device_name TEXT DEFAULT '',
   ip          TEXT DEFAULT '',
   client_type TEXT DEFAULT 'PC',
+  token_digest TEXT DEFAULT '',
   created_at  TEXT DEFAULT (datetime('now','localtime')),
   expire_at   TEXT,
   FOREIGN KEY (user_id) REFERENCES user(id)
 );
 CREATE INDEX IF NOT EXISTS idx_trusted_device_user ON trusted_device(user_id, device_hash);
+
+-- 认证失败计数与临时锁定（登录 / 恢复码 / 分享密码 / 注册）
+CREATE TABLE IF NOT EXISTS auth_attempt (
+  scope        TEXT NOT NULL,
+  target       TEXT NOT NULL,
+  ip           TEXT NOT NULL,
+  failed_count INTEGER DEFAULT 0,
+  locked_until INTEGER DEFAULT 0,
+  updated_at   TEXT DEFAULT (datetime('now','localtime')),
+  PRIMARY KEY (scope, target, ip)
+);
+
+-- 一次性安全票据：TOTP pendingToken 与下载/预览短期票据
+CREATE TABLE IF NOT EXISTS security_nonce (
+  nonce      TEXT PRIMARY KEY,
+  purpose    TEXT NOT NULL,
+  user_id    INTEGER,
+  expire_at  INTEGER NOT NULL,
+  used       INTEGER DEFAULT 0,
+  created_at TEXT DEFAULT (datetime('now','localtime'))
+);
+CREATE INDEX IF NOT EXISTS idx_nonce_expire ON security_nonce(expire_at);

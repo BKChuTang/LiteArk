@@ -1,43 +1,78 @@
 package com.liteark.util;
 
-import javax.servlet.http.HttpServletRequest;
+import com.liteark.config.LiteArkProperties;
 
-/** 识别访问端类型与 IP（需求 §8.7 审计日志含 IP 与 UA） */
+import javax.servlet.http.HttpServletRequest;
+import java.util.List;
+
+/** 识别访问端类型与 IP（需求 §8.7 审计日志含 IP 与 UA）。 */
 public final class ClientUtil {
 
     private ClientUtil() {}
 
+    private static LiteArkProperties props;
+
+    /** 由 LiteArkProperties 初始化时注入，避免各处静态调用重复传参。 */
+    public static void configure(LiteArkProperties p) { props = p; }
+
     public static String ip(HttpServletRequest req) {
-        String ip = req.getHeader("X-Forwarded-For");
-        if (ip == null || ip.isEmpty() || "unknown".equalsIgnoreCase(ip)) {
-            ip = req.getHeader("X-Real-IP");
+        String remote = normalizeIp(req.getRemoteAddr());
+        if (props != null && props.isTrustedProxyEnabled() && trustedProxy(remote)) {
+            String ip = req.getHeader("X-Forwarded-For");
+            if (ip == null || ip.isEmpty() || "unknown".equalsIgnoreCase(ip)) {
+                ip = req.getHeader("X-Real-IP");
+            }
+            if (ip != null && !ip.isEmpty() && !"unknown".equalsIgnoreCase(ip)) {
+                if (ip.contains(",")) ip = ip.split(",")[0].trim();
+                return normalizeIp(ip);
+            }
         }
-        if (ip == null || ip.isEmpty() || "unknown".equalsIgnoreCase(ip)) {
-            ip = req.getRemoteAddr();
+        return remote;
+    }
+
+    /** 仅信任明确配置的代理网段；默认不读取任何转发头。 */
+    private static boolean trustedProxy(String ip) {
+        if (ip == null || ip.isEmpty() || props == null) return false;
+        List<String> cidrs = props.getTrustedProxyCidrs();
+        if (cidrs == null || cidrs.isEmpty()) return false;
+        for (String raw : cidrs) {
+            String cidr = raw == null ? "" : raw.trim();
+            if (cidr.isEmpty()) continue;
+            if (cidr.equals(ip)) return true;
+            if (cidr.contains("/") && cidr.startsWith(ip.substring(0, Math.min(ip.length(), cidr.indexOf('/'))))) {
+                if (ipv4InCidr(ip, cidr)) return true;
+            }
         }
-        if (ip != null && ip.contains(",")) {
-            ip = ip.split(",")[0].trim();
+        return false;
+    }
+
+    private static boolean ipv4InCidr(String ip, String cidr) {
+        try {
+            String[] parts = cidr.split("/");
+            int prefix = Integer.parseInt(parts[1]);
+            long mask = prefix == 0 ? 0 : (0xffffffffL << (32 - prefix)) & 0xffffffffL;
+            return (ipv4(ip) & mask) == (ipv4(parts[0]) & mask);
+        } catch (Exception e) {
+            return false;
         }
-        return normalizeIp(ip);
+    }
+
+    private static long ipv4(String s) {
+        String[] p = s.split("\\.");
+        if (p.length != 4) throw new IllegalArgumentException(s);
+        long v = 0;
+        for (String part : p) v = (v << 8) | (Integer.parseInt(part) & 0xff);
+        return v;
     }
 
     /**
      * 统一成 IPv4 可读形式，避免日志里出现 {@code 0:0:0:0:0:0:0:1} 这类本机回环写法。
-     *
-     * <ul>
-     *   <li>{@code ::1} / {@code 0:0:0:0:0:0:0:1} → {@code 127.0.0.1}</li>
-     *   <li>{@code ::ffff:192.168.1.10} → {@code 192.168.1.10}</li>
-     *   <li>{@code 0:0:0:0:0:ffff:7f00:1} 这类十六进制映射 → 点分十进制</li>
-     *   <li>{@code [::1]:8080} / {@code 10.0.0.1:52344} 去掉端口</li>
-     * </ul>
-     * 真实的公网 IPv6 地址无法等价转换，保持原样。
      */
     public static String normalizeIp(String raw) {
         if (raw == null) return "";
         String ip = raw.trim();
         if (ip.isEmpty()) return "";
 
-        // [::1]:8080 → ::1
         if (ip.startsWith("[")) {
             int end = ip.indexOf(']');
             if (end > 0) ip = ip.substring(1, end);
@@ -48,7 +83,6 @@ public final class ClientUtil {
             return "127.0.0.1";
         }
 
-        // IPv4-mapped IPv6：::ffff:1.2.3.4 / ::ffff:0102:0304
         for (String prefix : new String[]{"::ffff:", "0:0:0:0:0:ffff:", "0000:0000:0000:0000:0000:ffff:"}) {
             if (lower.startsWith(prefix)) {
                 String tail = ip.substring(prefix.length());
@@ -58,14 +92,12 @@ public final class ClientUtil {
             }
         }
 
-        // 已带端口的 IPv4：10.0.0.1:52344
         if (ip.matches("\\d{1,3}(\\.\\d{1,3}){3}:\\d+")) {
             return ip.substring(0, ip.lastIndexOf(':'));
         }
         return ip;
     }
 
-    /** {@code 7f00:1} → {@code 127.0.0.1}；格式不符返回 null */
     private static String hexToIpv4(String hexPair) {
         String[] parts = hexPair.split(":");
         if (parts.length != 2) return null;

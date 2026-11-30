@@ -26,6 +26,16 @@ public class LiteArkProperties {
     private String conflictStrategy = "rename";
     private boolean adminIpWhitelistEnabled = false;
     private List<String> adminIpWhitelist = new ArrayList<>();
+    /** CORS 允许的来源，默认同源。跨域部署时显式配置完整 origin。 */
+    private List<String> corsAllowedOrigins = new ArrayList<>(java.util.Arrays.asList(
+            "http://localhost:5173", "http://127.0.0.1:5173"));
+    /** 仅当直连客户端命中可信代理 CIDR 时才读取 X-Forwarded-For/X-Real-IP */
+    private boolean trustedProxyEnabled = false;
+    private List<String> trustedProxyCidrs = new ArrayList<>();
+    /** 设备信任 Cookie 是否带 Secure 属性（生产 HTTPS 必须为 true） */
+    private boolean secureCookies = true;
+    /** 开发环境显式允许使用内置 JWT 密钥；生产必须 false */
+    private boolean allowDevJwtSecret = false;
 
     /**
      * 目录配置统一转成绝对路径。
@@ -38,6 +48,7 @@ public class LiteArkProperties {
         dataDir = absolute(dataDir);
         filesDir = absolute(filesDir);
         tempDir = absolute(tempDir);
+        com.liteark.util.ClientUtil.configure(this);
     }
 
     private static String absolute(String p) {

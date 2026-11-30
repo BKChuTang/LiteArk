@@ -123,7 +123,13 @@ public class AdminController extends BaseController {
         if (req.getNickname() != null) u.setNickname(req.getNickname());
         if (req.getRoleId() != null) u.setRoleId(req.getRoleId());
         if (req.getQuota() != null) u.setQuota(req.getQuota());
-        if (req.getStatus() != null) u.setStatus(req.getStatus());
+        if (req.getStatus() != null) {
+            if (req.getStatus() != 1) {
+                u.setTokenVersion((u.getTokenVersion() == null ? 0 : u.getTokenVersion()) + 1);
+                totpService.clearAllDevices(id);
+            }
+            u.setStatus(req.getStatus());
+        }
         userMapper.updateById(u);
         audit("修改用户", "账号：" + u.getUsername(), "角色与配额已更新");
         return R.ok(null, "保存成功");
@@ -137,8 +143,11 @@ public class AdminController extends BaseController {
         User u = userMapper.selectById(id);
         if (u == null) throw new BizException(404, "用户不存在");
         u.setPassword(encoder.encode(pwd));
+        u.setTokenVersion((u.getTokenVersion() == null ? 0 : u.getTokenVersion()) + 1);
+        u.setMustChangePassword(0);
         userMapper.updateById(u);
-        audit("重置密码", "账号：" + u.getUsername(), "登录密码已重置");
+        totpService.clearAllDevices(id);
+        audit("重置密码", "账号：" + u.getUsername(), "登录密码已重置，原有会话已失效");
         return R.ok(null, "密码已重置");
     }
 
@@ -346,7 +355,7 @@ public class AdminController extends BaseController {
             m.put("permission", s.getPermission());
             m.put("shareType", s.getShareType() == null ? "external" : s.getShareType());
             m.put("targetUserIds", s.getTargetUserIds() == null ? "" : s.getTargetUserIds());
-            m.put("password", s.getPassword());
+            m.put("hasPassword", s.getPassword() != null && !s.getPassword().isEmpty());
             m.put("expiresAt", s.getExpiresAt());
             m.put("createdAt", s.getCreatedAt());
             FileMeta f = fileMapper.selectById(s.getFileId());
@@ -366,7 +375,10 @@ public class AdminController extends BaseController {
         Share s = shareMapper.selectById(id);
         if (s == null) throw new BizException(404, "共享不存在");
         if (body.get("permission") != null) s.setPermission(body.get("permission").toString());
-        if (body.get("password") != null) s.setPassword(body.get("password").toString());
+        if (body.get("password") != null) {
+            String pwd = body.get("password").toString();
+            s.setPassword(pwd.isEmpty() ? "" : encoder.encode(pwd));
+        }
         if (body.get("revoked") != null) s.setRevoked(Integer.valueOf(body.get("revoked").toString()));
         Object exp = body.get("expireDays") != null ? body.get("expireDays") : body.get("expire_days");
         if (exp != null) {
@@ -428,6 +440,9 @@ public class AdminController extends BaseController {
     public R<Void> saveConfig(@RequestBody Map<String, String> body) {
         admin();
         for (Map.Entry<String, String> e : body.entrySet()) {
+            if (!com.liteark.config.ConfigKeys.allowed(e.getKey())) {
+                throw new BizException(400, "不支持的配置项：" + e.getKey());
+            }
             SystemConfig c = configMapper.selectById(e.getKey());
             if (c == null) {
                 c = new SystemConfig();

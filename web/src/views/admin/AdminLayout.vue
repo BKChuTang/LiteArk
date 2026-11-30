@@ -37,6 +37,7 @@ import { useRouter } from 'vue-router'
 import { ElIcon, ElMenu, ElMenuItem } from 'element-plus'
 import { DataBoard, User, UserFilled, Share, Document, Setting, Back, Menu, Lock } from '@element-plus/icons-vue'
 import { useUserStore } from '../../stores/user'
+import { authApi, clearDownloadTicket } from '../../api'
 import BrandLogo from '../../components/BrandLogo.vue'
 
 const store = useUserStore()
@@ -47,8 +48,10 @@ function resize() { isMobile.value = window.innerWidth < 768 }
 onMounted(() => window.addEventListener('resize', resize))
 onUnmounted(() => window.removeEventListener('resize', resize))
 function back() { router.push('/files') }
-function logout() {
+async function logout() {
+  try { await authApi.logout() } catch (e) { /* 本地仍清除登录态 */ }
   store.logout()
+  clearDownloadTicket()
   router.push('/login')
 }
 

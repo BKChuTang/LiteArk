@@ -21,4 +21,8 @@ public class User {
     private String lastLogin;
     /** 管理员维护的单用户二次验证开通权限；1 允许，0 禁止 */
     private Integer totpAllowed = 1;
+    /** 令牌版本：改密/重置/禁用/登出后递增，旧令牌立即失效 */
+    private Integer tokenVersion = 0;
+    /** 首次登录强制修改默认口令 */
+    private Integer mustChangePassword = 0;
 }

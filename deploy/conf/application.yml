@@ -38,6 +38,14 @@ liteark:
   # 二次验证密钥与恢复码哈希主密钥，建议独立生成：openssl rand -hex 32
   totp-master-key: ${LITEARK_TOTP_MASTER_KEY:}
   jwt-expire-ms: 604800000
+  # 生产禁止开发占位密钥；HTTPS 下设备信任 Cookie 带 Secure
+  allow-dev-jwt-secret: false
+  secure-cookies: true
+  # 仅显式配置的来源允许跨域携带凭证；例：https://pan.example.com
+  cors-allowed-origins: ${LITEARK_CORS_ORIGINS:}
+  # Nginx 反代并传递 X-Forwarded-For 时开启，并配置可信代理网段
+  trusted-proxy-enabled: ${LITEARK_TRUSTED_PROXY:false}
+  trusted-proxy-cidrs: ${LITEARK_TRUSTED_PROXY_CIDRS:127.0.0.1/32}
   max-file-size: 2147483648
   default-quota: 21474836480
   conflict-strategy: rename

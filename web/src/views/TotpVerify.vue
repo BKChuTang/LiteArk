@@ -54,7 +54,7 @@
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { totpApi } from '../api'
+import { totpApi, ensureDownloadTicket } from '../api'
 import { useUserStore } from '../stores/user'
 import { useTotpPendingStore } from '../stores/totpPending'
 import BrandLogo from '../components/BrandLogo.vue'
@@ -87,8 +87,14 @@ async function submit() {
     const redirect = pending.redirect
     store.setLogin(res.data.token, res.data.user)
     pending.clear()
+    await ensureDownloadTicket()
     code.value = ''
     recoveryCode.value = ''
+    if (res.data.user.mustChangePassword) {
+      ElMessage.warning('首次登录请先修改初始密码')
+      router.push('/change-password')
+      return
+    }
     ElMessage.success('登录成功')
     router.push(redirect || (res.data.user.role_id === 1 ? '/admin/overview' : '/files'))
   } catch (e) {

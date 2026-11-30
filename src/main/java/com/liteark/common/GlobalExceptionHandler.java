@@ -7,6 +7,9 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+
+import java.util.UUID;
 
 @Slf4j
 @RestControllerAdvice
@@ -29,7 +32,13 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public R<Void> handleOther(Exception e) {
-        log.error("未处理异常", e);
-        return R.fail(500, "服务器内部错误: " + e.getMessage());
+        String trace = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        log.error("未处理异常[trace={}]", trace, e);
+        return R.fail(500, "服务器内部错误，请联系管理员（编号 " + trace + "）");
+    }
+
+    @ExceptionHandler({IllegalArgumentException.class, MethodArgumentTypeMismatchException.class})
+    public R<Void> handleBadRequest(Exception e) {
+        return R.fail(400, "请求参数格式不正确");
     }
 }

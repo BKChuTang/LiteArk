@@ -8,6 +8,7 @@ import com.liteark.entity.User;
 import com.liteark.mapper.RoleMapper;
 import com.liteark.mapper.UserMapper;
 import com.liteark.security.CurrentUser;
+import com.liteark.service.SecurityNonceService;
 import com.liteark.service.TotpService;
 import com.liteark.util.ClientUtil;
 import com.liteark.util.JwtUtil;
@@ -16,6 +17,7 @@ import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
+import javax.servlet.http.HttpServletResponse;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,6 +31,7 @@ public class TotpController extends BaseController {
     private final CurrentUser current;
     private final JwtUtil jwtUtil;
     private final TotpService totpService;
+    private final SecurityNonceService nonces;
 
     @Data
     public static class CodeReq {
@@ -137,15 +140,15 @@ public class TotpController extends BaseController {
         return R.ok();
     }
 
-    // ===== 登录二次验证（临时令牌，非登录态） =====
+    // ===== 登录二次验证（一次性临时令牌，非登录态） =====
 
     @PostMapping("/verify-login")
-    public R<Map<String, Object>> verifyLogin(@RequestBody VerifyLoginReq req) {
+    public R<Map<String, Object>> verifyLogin(@RequestBody VerifyLoginReq req, HttpServletResponse response) {
         User u = pendingUser(req.getPendingToken());
         try {
             totpService.verifyCode(u, req.getCode());
             if (Boolean.TRUE.equals(req.getTrustDevice())) {
-                totpService.trustDevice(u.getId(), request);
+                totpService.trustDevice(u.getId(), request, response);
                 auditFor(u, "新增信任设备", "账号：" + u.getUsername(),
                         "设备：" + totpService.deviceName(request) + "，本次登录已免验证");
             }
@@ -173,7 +176,12 @@ public class TotpController extends BaseController {
     private User pendingUser(String token) {
         Claims c = jwtUtil.parsePending(token);
         if (c == null) throw new BizException(401, "二次验证已过期，请重新登录");
-        User u = userMapper.selectById(Long.valueOf(c.getSubject()));
+        String jti = c.get("jti", String.class);
+        Long uid = Long.valueOf(c.getSubject());
+        if (!nonces.consume(jti, SecurityNonceService.TOTP_PENDING, uid)) {
+            throw new BizException(401, "二次验证凭证已使用，请重新登录");
+        }
+        User u = userMapper.selectById(uid);
         if (u == null || u.getStatus() != null && u.getStatus() != 1) {
             throw new BizException("账号不可用，请重新登录");
         }
@@ -191,7 +199,7 @@ public class TotpController extends BaseController {
     private Map<String, Object> tokenPayload(User u) {
         Role role = roleMapper.selectById(u.getRoleId());
         Map<String, Object> m = new HashMap<>();
-        m.put("token", jwtUtil.generate(u.getId(), u.getUsername()));
+        m.put("token", jwtUtil.generate(u));
         Map<String, Object> um = new HashMap<>();
         um.put("id", u.getId());
         um.put("username", u.getUsername());
@@ -200,6 +208,7 @@ public class TotpController extends BaseController {
         um.put("role_name", role == null ? "" : role.getName());
         um.put("quota", u.getQuota());
         um.put("used", u.getUsed() == null ? 0 : u.getUsed());
+        um.put("mustChangePassword", u.getMustChangePassword() != null && u.getMustChangePassword() == 1);
         m.put("user", um);
         return m;
     }

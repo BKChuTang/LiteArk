@@ -27,6 +27,10 @@ conf/application.yml
 application-local.yml
 *.log
 
+# ---- Python ----
+__pycache__/
+*.pyc
+
 # ---- IDE / 系统 ----
 .idea/
 .vscode/

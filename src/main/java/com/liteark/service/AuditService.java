@@ -165,6 +165,9 @@ public class AuditService {
         CONFIG_LABELS.put("totp_recovery_count", "恢复码生成数量");
         CONFIG_LABELS.put("totp_disable_policy", "禁用二次验证处置策略");
         CONFIG_LABELS.put("trusted_device_ttl_days", "信任设备有效时长");
+        CONFIG_LABELS.put("registration_enabled", "自助注册开关");
+        CONFIG_LABELS.put("auth_max_attempts", "认证失败锁定阈值");
+        CONFIG_LABELS.put("auth_lock_minutes", "认证失败锁定时长");
     }
 
     public static String configLabel(String key) {

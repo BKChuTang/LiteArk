@@ -22,6 +22,9 @@
             <el-form-item label="移动端上传并发"><el-input-number v-model="cfg.upload_concurrency_mobile" :min="1" :max="8" /></el-form-item>
             <el-form-item label="回收站保留天数"><el-input-number v-model="cfg.recycle_retention_days" :min="1" :max="3650" /></el-form-item>
             <el-form-item label="日志保留天数"><el-input-number v-model="cfg.log_retention_days" :min="1" :max="3650" /></el-form-item>
+            <el-form-item label="开放自助注册（默认关闭）"><el-switch v-model="cfg.registration_enabled" active-value="true" inactive-value="false" /></el-form-item>
+            <el-form-item label="认证失败锁定阈值"><el-input-number v-model="cfg.auth_max_attempts" :min="3" :max="20" /></el-form-item>
+            <el-form-item label="认证失败锁定时长（分钟）"><el-input-number v-model="cfg.auth_lock_minutes" :min="1" :max="1440" /></el-form-item>
           </el-form>
         </el-card>
       </el-col>
@@ -85,6 +88,9 @@ async function load() {
       upload_concurrency_mobile: Number(r.data.upload_concurrency_mobile || 2),
       recycle_retention_days: Number(r.data.recycle_retention_days || 30),
       log_retention_days: Number(r.data.log_retention_days || 180),
+      registration_enabled: r.data.registration_enabled || 'false',
+      auth_max_attempts: Number(r.data.auth_max_attempts || 5),
+      auth_lock_minutes: Number(r.data.auth_lock_minutes || 15),
       office_preview_enabled: r.data.office_preview_enabled || 'true',
       online_edit_enabled: r.data.online_edit_enabled || 'true',
       edit_ext_whitelist: r.data.edit_ext_whitelist || 'txt,md,csv,json,html',

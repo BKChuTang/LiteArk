@@ -29,8 +29,10 @@ liteark:
   data-dir: ${LITEARK_DATA_DIR:./data}
   files-dir: ${LITEARK_FILES_DIR:${liteark.data-dir}/files}
   temp-dir: ${LITEARK_TEMP_DIR:${liteark.data-dir}/temp}
-  # JWT（部署时必须外置覆盖）
-  jwt-secret: ${LITEARK_JWT_SECRET:liteark-dev-secret-change-me-in-production}
+  # JWT：内置值仅供本机开发，生产必须外置覆盖（启动自检会拒绝占位值）
+  jwt-secret: ${LITEARK_JWT_SECRET:liteark-local-dev-only-secret-20261130-0123456789abcdef}
+  allow-dev-jwt-secret: true
+  secure-cookies: false
   # TOTP 密钥/恢复码哈希的主密钥；留空时由 jwt-secret 派生，生产建议单独配置
   totp-master-key: ${LITEARK_TOTP_MASTER_KEY:}
   jwt-expire-ms: 604800000

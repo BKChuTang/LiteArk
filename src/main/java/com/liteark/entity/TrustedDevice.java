@@ -12,6 +12,8 @@ public class TrustedDevice {
     private Long id;
     private Long userId;
     private String deviceHash;
+    /** 服务端签名设备令牌的哈希，客户端 header 无法伪造 */
+    private String tokenDigest;
     private String deviceName;
     private String ip;
     private String clientType;
