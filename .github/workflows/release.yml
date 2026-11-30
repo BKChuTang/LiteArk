@@ -1,9 +1,9 @@
 name: 发布 Release
 
 # 用法：
-#   1) 本地提交代码后打 tag 并推送：git tag -a v1.2.0 -m "说明" && git push origin v1.2.0
+#   1) 本地提交代码后打 tag 并推送：git tag -f -a v1.2.0 -m "说明" && git push -f origin v1.2.0
 #   2) 或在 Actions 页面手动触发 workflow_dispatch 并填写 tag
-# 自动完成：构建前端+j、生成发布包、创建/更新 Release、覆盖同名资产。
+# 自动完成：构建前端+jar、生成发布包、创建/更新 Release、覆盖同名资产。
 # 使用内置 GITHUB_TOKEN，无需任何 PAT。
 
 on:
@@ -52,9 +52,48 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "asset=LiteArk-${VERSION}-deploy-${DATE}.zip" >> "$GITHUB_OUTPUT"
 
-      - name: 构建发布包
+      - name: 安装前端依赖
+        working-directory: web
+        run: npm install --no-audit --no-fund
+
+      - name: 构建前端
+        working-directory: web
+        run: npm run build
+
+      - name: 注入静态资源
+        run: |
+          mkdir -p src/main/resources/static
+          rm -rf src/main/resources/static/*
+          cp -R web/dist/. src/main/resources/static/
+
+      - name: 构建 fat jar（JDK8）
+        run: |
+          for i in 1 2 3; do
+            mvn -B -ntp clean package -DskipTests && exit 0
+            echo "Maven 构建失败，第 $i 次重试..." && sleep 10
+          done
+          exit 1
+
+      - name: 组装发布包并压缩
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          ASSET: ${{ steps.meta.outputs.asset }}
         shell: bash
-        run: bash scripts/build-release.sh "${{ steps.meta.outputs.version }}" "release/${{ steps.meta.outputs.asset }}"
+        run: |
+          STAGE="target/release-stage/LiteArk-${VERSION}-deploy"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE/conf" "$STAGE/docs"
+          cp target/liteark.jar "$STAGE/liteark.jar"
+          cp deploy/start.sh deploy/start.bat "$STAGE/"
+          cp deploy/README.md "$STAGE/README.md"
+          cp deploy/conf/application.yml "$STAGE/conf/application.yml"
+          cp docs/功能说明.md docs/权限说明.md docs/网盘功能说明.md docs/配置说明.md docs/二次验证功能说明.md "$STAGE/docs/"
+          mkdir -p release
+          cd target/release-stage
+          zip -q -r "$GITHUB_WORKSPACE/release/${ASSET}" "LiteArk-${VERSION}-deploy"
+          cd "$GITHUB_WORKSPACE"
+          unzip -tq "release/${ASSET}"
+          ls -lh "release/${ASSET}"
 
       - name: 清理该 Release 的旧资产
         env:
