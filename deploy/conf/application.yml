@@ -41,9 +41,22 @@ liteark:
   # 生产禁止开发占位密钥；HTTPS 下设备信任 Cookie 带 Secure
   allow-dev-jwt-secret: false
   secure-cookies: true
-  # 仅显式配置的来源允许跨域携带凭证；例：https://pan.example.com
+  # 跨域来源白名单，只有列出的 origin 才允许跨域携带凭证。
+  # 本地开发已内置 http://localhost:5173、http://127.0.0.1:5173，无需在此重复。
+  # ⚠️ 反向代理部署（包括子路径部署，如 https://example.com/liteark/）必须填写对外访问的完整
+  #    origin，否则浏览器发起 POST 时携带的 Origin 不在白名单内，登录会返回
+  #    403 Invalid CORS request；而 curl 不带 Origin 头，本地自测往往一切正常。
+  # 多个来源用英文逗号分隔。
+  # 示例：
+  #   cors-allowed-origins: https://pan.example.com
+  #   cors-allowed-origins: https://example.com,https://pan.example.com
   cors-allowed-origins: ${LITEARK_CORS_ORIGINS:}
-  # Nginx 反代并传递 X-Forwarded-For 时开启，并配置可信代理网段
+  # 前置 Nginx 反代并传递 X-Forwarded-For / X-Real-IP 时开启，并把反代所在网段写入可信列表。
+  # 不开启时所有客户端都会被识别为直连地址：后台 IP 白名单、登录失败锁定、访问日志都无法区分
+  # 真实客户端，可能出现「一个客户端连续输错密码，导致全部客户端被锁定」。
+  # 示例：
+  #   trusted-proxy-enabled: true
+  #   trusted-proxy-cidrs: 127.0.0.1/32,::1/128
   trusted-proxy-enabled: ${LITEARK_TRUSTED_PROXY:false}
   trusted-proxy-cidrs: ${LITEARK_TRUSTED_PROXY_CIDRS:127.0.0.1/32}
   max-file-size: 2147483648

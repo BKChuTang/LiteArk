@@ -156,6 +156,42 @@ location /liteark/ {
 
 **部署后第一步：修改 admin 密码，并把外置配置中的 `liteark.jwt-secret` 改为长随机字符串。**
 
+### 3.4 反向代理部署注意事项（容易踩）
+
+**① 登录报 `403 Invalid CORS request`**
+
+前端与后端同域部署时，浏览器发起 POST 仍会带上 `Origin` 头，后端会按 CORS 白名单校验它。
+默认白名单只有 `http://localhost:5173`（开发用），因此经 Nginx / 子路径对外提供服务时，
+必须把对外访问的完整 origin 配进 `liteark.cors-allowed-origins`：
+
+```yaml
+liteark:
+  # 结尾不要带斜杠；多个来源用英文逗号分隔
+  cors-allowed-origins: https://pan.example.com
+```
+
+典型误判：用 `curl` 自测登录一切正常，于是去怀疑账号密码——`curl` 不带 `Origin` 头，绕过
+了 CORS 校验，所以测不出这个问题。
+
+**② 真实客户端 IP 全是 `127.0.0.1`**
+
+开了 CORS 之后还有一项常被忽略：如果前面有 Nginx 反代，必须同时打开可信代理，否则所有客户端
+都会被识别成反代地址。这会连带影响后台 IP 白名单、登录失败锁定和访问日志——可能出现
+「一个客户端连续输错密码，导致所有客户端一起被锁定」。
+
+```yaml
+liteark:
+  trusted-proxy-enabled: true
+  trusted-proxy-cidrs: 127.0.0.1/32,::1/128
+```
+
+`trusted-proxy-cidrs` 只填反代自身的网段，不要图省事写成 `0.0.0.0/0`，否则伪造
+`X-Forwarded-For` 就能绕过 IP 层面的限制。
+
+**③ 子路径部署要在构建时决定**
+
+前端资源与接口路径跟随 vite `base`，属于构建期参数（见 3.2），运行时改配置无效。
+
 ## 四、配置
 
 配置分三层，优先级从高到低：
